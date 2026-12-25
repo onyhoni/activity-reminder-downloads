@@ -34,7 +34,16 @@ jobs:
           version="${tag#v}"
           windows="Activity-Reminder_${version}_x64-setup.exe"
           macos="Activity-Reminder_${version}_universal.dmg"
-          sha256sum "$windows" "$macos" | cmp - SHA256SUMS.txt
+          archive="Activity-Reminder_${version}_universal.app.tar.gz"
+          sha256sum "$windows" "$macos" "$archive" latest.json | cmp - SHA256SUMS.txt
+          base="https://github.com/$GITHUB_REPOSITORY/releases/download/$tag"
+          jq -e --arg version "$version" --arg win "$base/$windows" --arg mac "$base/$archive" '
+            .version == $version and
+            .platforms["windows-x86_64"].url == $win and
+            .platforms["darwin-x86_64"].url == $mac and
+            .platforms["darwin-aarch64"] == .platforms["darwin-x86_64"] and
+            all(.platforms[]; .signature | type == "string" and length > 0)
+          ' latest.json >/dev/null
 
       - name: Publish both installers
         env:
@@ -46,7 +55,8 @@ jobs:
           version="${tag#v}"
           windows="Activity-Reminder_${version}_x64-setup.exe"
           macos="Activity-Reminder_${version}_universal.dmg"
-          assets=("$windows" "$macos" SHA256SUMS.txt)
+          archive="Activity-Reminder_${version}_universal.app.tar.gz"
+          assets=("$windows" "$macos" "$archive" latest.json SHA256SUMS.txt)
 
           if ! gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json isDraft >/dev/null 2>&1; then
             prerelease=()
@@ -57,7 +67,9 @@ jobs:
           - **Windows x64** — Download the NSIS installer (`.exe`).
           - **macOS 12 or later** — Download the universal disk image (`.dmg`) for Apple silicon and Intel.
 
-          Verify downloads against `SHA256SUMS.txt`. The Windows installer is unsigned. The macOS app is ad hoc signed and has no Apple notarization.
+          For version 1.1.0 and earlier, install the new version manually once. Starting with version 1.2.0, Activity Reminder checks for updates automatically and verifies downloaded packages before offering **Install and restart**.
+
+          Verify manual downloads against `SHA256SUMS.txt`. Windows installers lack an Authenticode signature. The macOS app is ad hoc signed and has no Apple notarization. The app uses `latest.json` and the macOS `.app.tar.gz` archive for in-app updates.
           NOTES
             gh release create "$tag" --repo "$GITHUB_REPOSITORY" --target main --draft \
               --title "Activity Reminder $tag" --notes-file "$RUNNER_TEMP/release-notes.md" "${prerelease[@]}"
